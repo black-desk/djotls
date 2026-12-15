@@ -4,6 +4,7 @@
 //! Plan semantic symbol renames against immutable workspace snapshots.
 //! This module returns source edits; it never writes files.
 use super::{
+    definition_lookup,
     links::{same_document, Resolution, Resolver},
     normalize_label, Document, SymbolKind,
 };
@@ -218,6 +219,7 @@ impl Rename {
                 );
             }
         }
+        let lookup = definition_lookup(&renamed.definitions, |_| {});
         let mut result = HashMap::new();
         for (uri, doc) in &self.documents {
             let mut edits = Vec::new();
@@ -244,17 +246,9 @@ impl Rename {
                     let key = normalize_label(&renamed.headings[index].title);
                     // Explicit labels override titles; otherwise the first
                     // heading wins. Never silently retarget implicit references.
-                    let winner = renamed
-                        .definitions
-                        .iter()
-                        .rev()
-                        .find(|d| d.kind == SymbolKind::Link && d.key == key)
-                        .or_else(|| {
-                            renamed
-                                .definitions
-                                .iter()
-                                .find(|d| d.kind == SymbolKind::Heading && d.key == key)
-                        });
+                    let winner = lookup
+                        .get(&(SymbolKind::Link, key.as_str()))
+                        .map(|&i| &renamed.definitions[i]);
                     if !winner.is_some_and(|d| {
                         d.kind == SymbolKind::Heading
                             && d.full_range == renamed.headings[index].range

@@ -216,6 +216,31 @@ fn identifier(title: &str, used: &HashSet<String>) -> String {
     id
 }
 
+fn definition_lookup(
+    definitions: &[Definition],
+    mut on_duplicate: impl FnMut(&Definition),
+) -> HashMap<(SymbolKind, &str), usize> {
+    let mut lookup = HashMap::new();
+    // Implicit heading labels use the first heading. Explicit definitions
+    // override implicit labels, and later explicit definitions win.
+    for (i, d) in definitions.iter().enumerate() {
+        if d.kind == SymbolKind::Heading {
+            lookup
+                .entry((SymbolKind::Link, d.key.as_str()))
+                .or_insert(i);
+        }
+    }
+    for (i, d) in definitions.iter().enumerate() {
+        if d.kind != SymbolKind::Heading {
+            let previous = lookup.insert((d.kind, d.key.as_str()), i);
+            if previous.is_some_and(|j| definitions[j].kind != SymbolKind::Heading) {
+                on_duplicate(d);
+            }
+        }
+    }
+    lookup
+}
+
 impl Document {
     pub fn new(source: String) -> Self {
         let events: Vec<_> = parse_events(&source).collect();
@@ -238,6 +263,14 @@ impl Document {
 
     fn analyze(&mut self, events: &[Event]) {
         let spans = spans(events);
+        let explicit_ids = self.collect_explicit_ids(events, &spans);
+        self.collect_symbols(events, &spans, &explicit_ids);
+        self.references.sort_by_key(|r| r.name_range.start);
+        self.assign_heading_parents();
+        self.bind_references();
+    }
+
+    fn collect_explicit_ids(&mut self, events: &[Event], spans: &[Span]) -> HashMap<usize, String> {
         let mut explicit_ids: HashMap<usize, String> = HashMap::new();
         // Resolve attribute ownership before deriving heading IDs. Ordinary
         // block attributes attach only across adjacent attribute groups.
@@ -316,6 +349,15 @@ impl Document {
                 destination: format!("#{key}"),
             });
         }
+        explicit_ids
+    }
+
+    fn collect_symbols(
+        &mut self,
+        events: &[Event],
+        spans: &[Span],
+        explicit_ids: &HashMap<usize, String>,
+    ) {
         let links: HashMap<_, _> = spans
             .iter()
             .filter(|s| matches!(s.tag.as_str(), "linktext" | "imagetext"))
@@ -496,7 +538,9 @@ impl Document {
                 target: None,
             });
         }
-        self.references.sort_by_key(|r| r.name_range.start);
+    }
+
+    fn assign_heading_parents(&mut self) {
         self.headings.sort_by_key(|h| h.range.start);
         let mut parents: Vec<usize> = vec![];
         for i in 0..self.headings.len() {
@@ -509,36 +553,18 @@ impl Document {
             self.headings[i].parent = parents.last().copied();
             parents.push(i);
         }
-        let mut lookup = HashMap::new();
-        // Implicit heading labels use the first heading; explicit definitions
-        // override implicit labels and later explicit definitions win.
-        for (i, d) in self
-            .definitions
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.kind == SymbolKind::Heading)
-        {
-            lookup.entry((SymbolKind::Link, d.key.clone())).or_insert(i);
-        }
-        let mut seen = HashSet::new();
-        for (i, d) in self
-            .definitions
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.kind != SymbolKind::Heading)
-        {
-            let key = (d.kind, d.key.clone());
-            if !seen.insert(key.clone()) {
-                self.diagnostics.push(Diagnostic {
-                    range: d.name_range.clone(),
-                    severity: Severity::Warning,
-                    message: format!("Duplicate definition: {}", d.key),
-                });
-            }
-            lookup.insert(key, i);
-        }
+    }
+
+    fn bind_references(&mut self) {
+        let lookup = definition_lookup(&self.definitions, |d| {
+            self.diagnostics.push(Diagnostic {
+                range: d.name_range.clone(),
+                severity: Severity::Warning,
+                message: format!("Duplicate definition: {}", d.key),
+            });
+        });
         for (i, r) in self.references.iter_mut().enumerate() {
-            r.target = lookup.get(&(r.kind, r.key.clone())).copied();
+            r.target = lookup.get(&(r.kind, r.key.as_str())).copied();
             if let Some(target) = r.target {
                 self.reverse.entry(target).or_default().push(i);
             } else {
