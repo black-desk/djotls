@@ -3,7 +3,7 @@
 
 //! Structural queries reparse on demand rather than enlarging workspace snapshots.
 use super::{event_range, span_range, spans, Document};
-use crate::parser::parse_events_borrowed;
+use crate::parser::parse_events;
 use std::ops::Range;
 
 impl Document {
@@ -20,7 +20,7 @@ impl Document {
     /// Return strictly expanding syntax ranges for each cursor, smallest first.
     /// Parsing is shared by all positions in one request.
     pub fn selection_ranges(&self, offsets: &[usize]) -> Vec<Vec<Range<usize>>> {
-        let events: Vec<_> = parse_events_borrowed(&self.source).collect();
+        let events: Vec<_> = parse_events(&self.source).collect();
         let mut ranges = Vec::new();
         ranges.push(0..self.source.len());
         for span in spans(&events) {
@@ -98,7 +98,7 @@ impl Document {
     /// Fold sections and multiline containers, preserving their first line.
     /// Trailing whitespace belongs to neither the section nor the folded block.
     pub fn folding_ranges(&self) -> Vec<Range<usize>> {
-        let events: Vec<_> = parse_events_borrowed(&self.source).collect();
+        let events: Vec<_> = parse_events(&self.source).collect();
         let mut ranges: Vec<_> = spans(&events)
             .iter()
             .filter(|span| {

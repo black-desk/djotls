@@ -2,6 +2,13 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[path = "../src/fmt.rs"]
+mod fmt;
+// This custom harness does not register the parser module's unit tests.
+#[allow(dead_code)]
+#[path = "../src/parser/mod.rs"]
+mod parser;
+
 mod common;
 
 use libtest_mimic::{Arguments, Failed, Trial};
@@ -53,9 +60,9 @@ fn run_format_test(
     let expected = std::fs::read_to_string(&expected_path).map_err(|e| e.to_string())?;
 
     let max_cols = parse_max_cols(&input);
-    let config = djotls::fmt::FmtConfig { max_cols };
+    let config = fmt::FmtConfig { max_cols };
 
-    let output = djotls::fmt::format(&input, &config);
+    let output = fmt::format(&input, &config);
 
     assert_eq!(
         output,
@@ -70,18 +77,18 @@ fn run_idempotent_test(path: std::path::PathBuf) -> Result<(), Failed> {
     let input = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
 
     let max_cols = parse_max_cols(&input);
-    let config = djotls::fmt::FmtConfig { max_cols };
+    let config = fmt::FmtConfig { max_cols };
 
-    let output = djotls::fmt::format(&input, &config);
+    let output = fmt::format(&input, &config);
 
     assert_eq!(output, input, "idempotent test failed for {:?}", path);
     Ok(())
 }
 
 fn run_upstream_idempotent_test(input: &str, max_cols: usize) -> Result<(), Failed> {
-    let config = djotls::fmt::FmtConfig { max_cols };
-    let formatted = djotls::fmt::format(input, &config);
-    let reformatted = djotls::fmt::format(&formatted, &config);
+    let config = fmt::FmtConfig { max_cols };
+    let formatted = fmt::format(input, &config);
+    let reformatted = fmt::format(&formatted, &config);
     assert_eq!(
         reformatted, formatted,
         "upstream formatter idempotency failed at {max_cols} columns; input: {input:?}"

@@ -2,6 +2,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[path = "../src/fmt.rs"]
+mod fmt;
+#[path = "../src/parser/mod.rs"]
+mod parser;
+
 const PUNCTUATION: &[char] = &[' ', '\n', '\t', ',', ';', '?', '/'];
 
 /// A small deterministic generator keeps this property test reproducible while
@@ -48,9 +53,9 @@ fn formatting_is_idempotent_for_generated_inputs() {
     while case == 0 || std::time::Instant::now() < deadline {
         let input = generated_input(&mut seed);
         for max_cols in [24, 72] {
-            let config = djotls::fmt::FmtConfig { max_cols };
-            let formatted = djotls::fmt::format(&input, &config);
-            let reformatted = djotls::fmt::format(&formatted, &config);
+            let config = fmt::FmtConfig { max_cols };
+            let formatted = fmt::format(&input, &config);
+            let reformatted = fmt::format(&formatted, &config);
             assert_eq!(
                 reformatted, formatted,
                 "formatter is not idempotent for generated case {case} at {max_cols} columns; input: {input:?}"

@@ -5,7 +5,14 @@
 //! Isolated, opt-in accounting of bytes requested from the Rust allocator.
 //! Unlike RSS or mallinfo, this excludes allocator padding and freed arenas.
 //! Run instructions, methodology and historical results: docs/memory.dj.
-use djotls::analysis::Document;
+// This probe exercises document construction and completion only.
+#[allow(dead_code)]
+#[path = "../src/analysis/mod.rs"]
+mod analysis;
+#[path = "../src/parser/mod.rs"]
+mod parser;
+
+use analysis::Document;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     sync::atomic::{AtomicUsize, Ordering::Relaxed},

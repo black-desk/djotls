@@ -23,12 +23,7 @@ pub struct Event {
 ///
 /// Positions are inclusive UTF-8 byte offsets. A missing final newline is
 /// appended internally, so an event may refer to that virtual newline.
-pub fn parse_events(input: &str) -> impl std::iter::FusedIterator<Item = Event> + Send + use<> {
-    block::EventParser::new(normalized_input(input).into_owned().into())
-}
-
-/// Parse while borrowing input that already ends with a newline.
-pub(crate) fn parse_events_borrowed(
+pub(crate) fn parse_events(
     input: &str,
 ) -> impl std::iter::FusedIterator<Item = Event> + Send + use<'_> {
     block::EventParser::new(normalized_input(input))

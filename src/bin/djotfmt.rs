@@ -2,6 +2,11 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[path = "../fmt.rs"]
+mod fmt;
+#[path = "../parser/mod.rs"]
+mod parser;
+
 #[path = "../cli.rs"]
 mod cli;
 
@@ -37,10 +42,10 @@ fn run(matches: cli::Cli) -> std::io::Result<bool> {
         log::trace!("Processing file: {}", file.display());
 
         let input = std::fs::read_to_string(&file)?;
-        let config = djotls::fmt::FmtConfig {
+        let config = fmt::FmtConfig {
             max_cols: matches.columns,
         };
-        let result = djotls::fmt::format(&input, &config);
+        let result = fmt::format(&input, &config);
         if matches.check {
             if result != input {
                 eprintln!("Needs formatting: {}", file.display());
