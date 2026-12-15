@@ -19,12 +19,21 @@ relevant code, linking longer investigations when needed.
 
 ## Code map
 
-The main entry points are `src/parser/` for parsing, `src/fmt.rs` for
-formatting, `src/analysis/` for document analysis and `src/lsp.rs` for
-the language server protocol adapter.
+- `src/bin/djotfmt.rs` and `src/cli.rs` implement the formatter command.
+  `src/fmt.rs` implements formatting shared with the language server.
 
-See the [README](README.dj) for build and usage commands and the [LSP
-guide](docs/lsp.dj) for supported behavior and workspace limitations.
+- `src/bin/djotls.rs` starts the language server over stdio.
+  `src/lsp.rs`
+  handles LSP requests, notifications and open document state.
+
+- `src/parser/` produces Djot parse events. `src/analysis/` uses them
+  for document features such as navigation, diagnostics and edits.
+  `src/workspace.rs` handles Git repository discovery and disk
+  snapshots.
+
+See the [README](README.dj) for build and installation commands and the
+[language server guide](docs/lsp.dj) for editor setup and workspace
+scope.
 
 ## Tests
 
@@ -41,9 +50,23 @@ cargo clippy --all-targets -- -D warnings
 Parser conformance tests require Node.js and npm; the harness builds the
 reference CLI and installs its locked dependencies when needed. Set
 `DJOTLS_REQUIRE_CONFORMANCE=1` to prevent missing prerequisites from
-silently skipping conformance tests. Documentation and workspace
-protocol
-tests require Git on `PATH`.
+silently skipping conformance tests. Documentation discovery and LSP
+workspace tests require Git on `PATH`.
+
+Run the relevant integration suite while iterating:
+
+``` bash
+cargo test --test cli_test
+cargo test --test fmt_test
+cargo test --test lsp_test
+```
+
+`tests/cli_test.rs` exercises the `djotfmt` command.
+`tests/lsp_test.rs` starts the built `djotls` binary and exchanges LSP
+messages over stdio. Use its temporary Git repository fixtures for
+changes involving workspace discovery or unopened files. Add
+`-- stdio_workspace_references` to the LSP command to run only tests
+matching that name.
 
 Add regression tests for behavior changes. Formatter fixtures pair
 `tests/<name>.in` with `tests/<name>.out`; every `.out` is also checked
@@ -74,18 +97,30 @@ since REUSE does not recognize Djot comment delimiters.
 All project `.dj` documents are automatically checked for formatter
 idempotency and parser conformance, including new, non-ignored files.
 Third-party submodules and ignored files are excluded. Format changed
-documents before running
-tests, for example:
+documents before running tests, for example:
 
 ``` bash
-cargo run -r -- -i README.dj CONTRIBUTING.dj docs/*.dj
+cargo run --release --bin djotfmt -- -i README.dj CONTRIBUTING.dj docs/*.dj
 ```
 
 ## Debugging
 
-Use `-vv` to log parser events and source text, or `-vvv` to include
-formatter state and file operations:
+With `djotfmt`, use `-vv` to log parser events and source text, or
+`-vvv` to include formatter state and file operations:
 
 ``` bash
-cargo run -- -vvv input.dj
+cargo run --bin djotfmt -- -vvv input.dj
 ```
+
+For language server issues, build with `cargo build --bin djotls` and
+point your editor'}s LSP client at the absolute path to
+`target/debug/djotls`. Use the client'}s LSP log to inspect requests and
+responses. The server'}s standard output carries the protocol stream.
+
+## Releases
+
+Update the package version in `Cargo.toml` and refresh `Cargo.lock`.
+Use a prerelease version such as `0.2.0-rc.3` for a release candidate.
+After CI passes on `master`, the release workflow tags the version as
+`v<version>`, publishes the binaries in a GitHub release and publishes
+the crate to crates.io.
