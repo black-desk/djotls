@@ -447,6 +447,28 @@ impl InlineParser {
         }
     }
 
+    fn emit_image_marker(&mut self, opener_start: usize, opener_match: usize) -> bool {
+        let Some(marker) = opener_start.checked_sub(1) else {
+            return false;
+        };
+        let subject = self.subject.as_ref();
+        if cp(subject, marker) != C_BANG || (marker > 0 && cp(subject, marker - 1) == C_BACKSLASH) {
+            return false;
+        }
+
+        // Remove the marker from the preceding text while preserving any prefix.
+        let previous = &mut self.matches[opener_match - 1];
+        if previous.annot == "str" && previous.endpos >= marker {
+            if previous.startpos == marker {
+                previous.annot = "__remove__".to_string();
+            } else {
+                previous.endpos = marker - 1;
+            }
+        }
+        self.add_match(marker, marker, "image_marker");
+        true
+    }
+
     fn handle_right_bracket(&mut self, pos: usize, endpos: usize) -> Option<usize> {
         let source = self.subject.clone();
         let subject = source.as_ref();
@@ -486,23 +508,7 @@ impl InlineParser {
             // convert all matches inside reference to str
             self.str_matches(sub_ep + 1, pos - 1);
 
-            let is_image = opener_startpos > 0
-                && cp(subject, opener_startpos - 1) == C_BANG
-                && (opener_startpos < 2 || cp(subject, opener_startpos - 2) != C_BACKSLASH);
-
-            if is_image {
-                // Trim the preceding str match to exclude '!', then append
-                // image_marker instead of replacing it (which would lose text).
-                let prev = &mut self.matches[opener_match_index - 1];
-                if prev.annot == "str" && prev.endpos >= opener_startpos - 1 {
-                    if prev.startpos == opener_startpos - 1 {
-                        // Was only the '!' — remove entirely
-                        self.matches[opener_match_index - 1].annot = "__remove__".to_string();
-                    } else {
-                        prev.endpos = opener_startpos - 2;
-                    }
-                }
-                self.add_match(opener_startpos - 1, opener_startpos - 1, "image_marker");
+            if self.emit_image_marker(opener_startpos, opener_match_index) {
                 self.add_match_at(
                     opener_match_index,
                     opener_startpos,
@@ -600,26 +606,7 @@ impl InlineParser {
                     // convert matches inside destination to str
                     self.str_matches(opener_subendpos + 1, pos - 1);
 
-                    let source = self.subject.clone();
-                    let subject = source.as_ref();
-                    let is_image = opener_startpos > 0
-                        && cp(subject, opener_startpos - 1) == C_BANG
-                        && (opener_startpos < 2 || cp(subject, opener_startpos - 2) != C_BACKSLASH);
-
-                    if is_image {
-                        // Trim the preceding str match to exclude '!', then append
-                        // image_marker instead of replacing it (which would lose text).
-                        let prev = &mut self.matches[opener_match_index - 1];
-                        if prev.annot == "str" && prev.endpos >= opener_startpos - 1 {
-                            if prev.startpos == opener_startpos - 1 {
-                                // Was only the '!' — remove entirely
-                                self.matches[opener_match_index - 1].annot =
-                                    "__remove__".to_string();
-                            } else {
-                                prev.endpos = opener_startpos - 2;
-                            }
-                        }
-                        self.add_match(opener_startpos - 1, opener_startpos - 1, "image_marker");
+                    if self.emit_image_marker(opener_startpos, opener_match_index) {
                         self.add_match_at(
                             opener_match_index,
                             opener_startpos,
