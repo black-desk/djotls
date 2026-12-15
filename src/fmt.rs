@@ -54,7 +54,6 @@ struct TableData {
     /// All rows in order (data and separator interleaved).
     rows: Vec<TableRow>,
     current_row_cells: Vec<TableCellData>,
-    current_cell_content: String,
     /// True when the current row is a separator (contains only separator_* events).
     current_row_is_separator: bool,
     /// Alignments accumulated for the current separator row.
@@ -67,7 +66,6 @@ impl TableData {
             opening_prefix,
             rows: Vec::new(),
             current_row_cells: Vec::new(),
-            current_cell_content: String::new(),
             current_row_is_separator: false,
             current_row_alignments: Vec::new(),
         }
@@ -592,6 +590,72 @@ impl<'a> FmtWriter<'a> {
     }
     // -----------------------------------------------------------------------
 
+    fn handle_table<W: std::fmt::Write>(&mut self, is_open: bool, out: &mut W) -> std::fmt::Result {
+        if is_open {
+            if !self.list_item_start {
+                self.blankline(out)?;
+            }
+            // Cell rendering reuses the line buffer. Save a
+            // leading list marker before the first cell clears
+            // it, then restore it only on the first table row.
+            let opening_prefix = std::mem::take(&mut self.pending_line);
+            self.table_data = Some(TableData::new(opening_prefix));
+            self.list_item_start = false;
+            self.no_wrap = true;
+        } else {
+            if let Some(td) = self.table_data.take() {
+                self.render_table(td, out)?;
+            }
+            self.no_wrap = false;
+            self.need_blankline = true;
+        }
+        Ok(())
+    }
+
+    fn table_row(&mut self, is_open: bool) {
+        if is_open {
+            if let Some(ref mut td) = self.table_data {
+                td.current_row_cells.clear();
+                td.current_row_is_separator = false;
+                td.current_row_alignments.clear();
+            }
+        } else if let Some(ref mut td) = self.table_data {
+            if td.current_row_is_separator {
+                let alignments = std::mem::take(&mut td.current_row_alignments);
+                td.rows.push(TableRow::Separator(alignments));
+            } else {
+                let cells = std::mem::take(&mut td.current_row_cells);
+                td.rows.push(TableRow::Data(cells));
+            }
+        }
+    }
+
+    fn table_cell<W: std::fmt::Write>(&mut self, is_open: bool, out: &mut W) -> std::fmt::Result {
+        if is_open {
+            if self.table_data.is_some() {
+                self.pending_line.clear();
+                self.pending_word.clear();
+                self.space_after_pending_word = false;
+            }
+        } else if self.table_data.is_some() {
+            if !self.pending_word.is_empty() {
+                self.commit_word(false, out)?;
+            }
+            let content = std::mem::take(&mut self.pending_line);
+            self.table_data
+                .as_mut()
+                .unwrap()
+                .current_row_cells
+                .push(TableCellData {
+                    content: content
+                        .trim_end_matches([' ', '\t', '\r', '\n'])
+                        .to_string(),
+                });
+            self.space_after_pending_word = false;
+        }
+        Ok(())
+    }
+
     fn run<W: std::fmt::Write>(
         &mut self,
         events: impl IntoIterator<Item = Event>,
@@ -708,68 +772,9 @@ impl<'a> FmtWriter<'a> {
                             self.prefix.pop();
                         }
                     }
-                    "table" => {
-                        if is_open {
-                            if !self.list_item_start {
-                                self.blankline(out)?;
-                            }
-                            // Cell rendering reuses the line buffer. Save a
-                            // leading list marker before the first cell clears
-                            // it, then restore it only on the first table row.
-                            let opening_prefix = std::mem::take(&mut self.pending_line);
-                            self.table_data = Some(TableData::new(opening_prefix));
-                            self.list_item_start = false;
-                            self.no_wrap = true;
-                        } else {
-                            if self.table_data.is_some() {
-                                let td = self.table_data.take().unwrap();
-                                self.render_table(td, out)?;
-                            }
-                            self.no_wrap = false;
-                            self.need_blankline = true;
-                        }
-                    }
-                    "row" => {
-                        if is_open {
-                            if let Some(ref mut td) = self.table_data {
-                                td.current_row_cells.clear();
-                                td.current_row_is_separator = false;
-                                td.current_row_alignments.clear();
-                            }
-                        } else if let Some(ref mut td) = self.table_data {
-                            if td.current_row_is_separator {
-                                let alignments = std::mem::take(&mut td.current_row_alignments);
-                                td.rows.push(TableRow::Separator(alignments));
-                            } else {
-                                let cells = std::mem::take(&mut td.current_row_cells);
-                                td.rows.push(TableRow::Data(cells));
-                            }
-                        }
-                    }
-                    "cell" => {
-                        if is_open {
-                            if let Some(ref mut td) = self.table_data {
-                                td.current_cell_content.clear();
-                                self.pending_line.clear();
-                                self.pending_word.clear();
-                                self.space_after_pending_word = false;
-                            }
-                        } else if self.table_data.is_some() {
-                            if !self.pending_word.is_empty() {
-                                self.commit_word(false, out)?;
-                            }
-                            let content = std::mem::take(&mut self.pending_line);
-                            self.table_data.as_mut().unwrap().current_row_cells.push(
-                                TableCellData {
-                                    content: content
-                                        .trim_end_matches([' ', '\t', '\r', '\n'])
-                                        .to_string(),
-                                },
-                            );
-                            self.pending_line.clear();
-                            self.space_after_pending_word = false;
-                        }
-                    }
+                    "table" => self.handle_table(is_open, out)?,
+                    "row" => self.table_row(is_open),
+                    "cell" => self.table_cell(is_open, out)?,
                     "caption" => {
                         if is_open {
                             // Caption comes after -table. Render ^ prefix like heading.
