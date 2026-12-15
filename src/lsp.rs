@@ -34,6 +34,12 @@ struct Snapshot {
     doc: Arc<Document>,
 }
 
+struct WorkspaceView {
+    roots: Vec<std::path::PathBuf>,
+    documents: HashMap<Uri, Arc<Document>>,
+    open: HashMap<Uri, Arc<Snapshot>>,
+}
+
 pub struct Backend {
     client: Client,
     // Notification updates must become visible before their first await so a
@@ -87,23 +93,11 @@ impl Backend {
         Ok(())
     }
 
-    async fn workspace_documents(
-        &self,
-    ) -> Result<(Vec<std::path::PathBuf>, HashMap<Uri, Arc<Document>>)> {
-        let (roots, mut documents) = self.workspace_disk_documents().await?;
-        for (uri, snapshot) in self.documents.read().unwrap().iter() {
-            overlay_document(&mut documents, uri, snapshot.doc.clone());
-        }
-        Ok((roots, documents))
-    }
-
-    async fn workspace_disk_documents(
-        &self,
-    ) -> Result<(Vec<std::path::PathBuf>, HashMap<Uri, Arc<Document>>)> {
+    async fn workspace_view(&self) -> Result<WorkspaceView> {
         let mut workspace = self.workspace.lock().await;
         // Refresh on demand for clients without watchers and changes to Git rules.
         Self::refresh_workspace(&mut workspace).await?;
-        let documents: HashMap<Uri, Arc<Document>> = workspace
+        let mut documents: HashMap<Uri, Arc<Document>> = workspace
             .documents
             .iter()
             .filter_map(|(path, doc)| {
@@ -112,7 +106,18 @@ impl Backend {
             })
             .collect();
         let roots = workspace.roots.clone();
-        Ok((roots, documents))
+        drop(workspace);
+
+        // Use the same open-buffer snapshots for the overlay and for version checks.
+        let open = self.documents.read().unwrap().clone();
+        for (uri, snapshot) in &open {
+            overlay_document(&mut documents, uri, snapshot.doc.clone());
+        }
+        Ok(WorkspaceView {
+            roots,
+            documents,
+            open,
+        })
     }
 
     async fn refresh_diagnostics(&self) -> Result<()> {
@@ -122,18 +127,11 @@ impl Backend {
         // Serialize diagnostic batches; buffers can still update while disk I/O
         // runs. Only publish results whose immutable snapshot is still current.
         let _guard = self.diagnostics.lock().await;
-        let (_, mut documents) = self.workspace_documents().await?;
-        let mut open: Vec<_> = self
-            .documents
-            .read()
-            .unwrap()
-            .iter()
-            .map(|(uri, snapshot)| (uri.clone(), snapshot.clone()))
-            .collect();
+        let WorkspaceView {
+            documents, open, ..
+        } = self.workspace_view().await?;
+        let mut open: Vec<_> = open.into_iter().collect();
         open.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-        for (uri, snapshot) in &open {
-            overlay_document(&mut documents, uri, snapshot.doc.clone());
-        }
         let batches = tokio::task::spawn_blocking(move || {
             let mut resolver = Resolver::new(
                 documents
@@ -168,11 +166,9 @@ impl Backend {
     async fn edit_context(
         &self,
     ) -> Result<(HashMap<String, Arc<Document>>, HashMap<Uri, Arc<Snapshot>>)> {
-        let (_, mut documents) = self.workspace_disk_documents().await?;
-        let open = self.documents.read().unwrap().clone();
-        for (uri, snapshot) in &open {
-            overlay_document(&mut documents, uri, snapshot.doc.clone());
-        }
+        let WorkspaceView {
+            documents, open, ..
+        } = self.workspace_view().await?;
         Ok((
             documents
                 .into_iter()
@@ -668,7 +664,9 @@ impl LanguageServer for Backend {
         &self,
         params: WorkspaceSymbolParams,
     ) -> Result<Option<WorkspaceSymbolResponse>> {
-        let (roots, documents) = self.workspace_documents().await?;
+        let WorkspaceView {
+            roots, documents, ..
+        } = self.workspace_view().await?;
         let query = params.query.to_lowercase();
         let mut symbols = Vec::new();
         let mut add = |uri: &Uri, doc: &Document| {
@@ -840,7 +838,7 @@ impl LanguageServer for Backend {
             }));
         };
         let destination = link.destination.clone();
-        let (_, mut documents) = self.workspace_documents().await?;
+        let WorkspaceView { mut documents, .. } = self.workspace_view().await?;
         documents.insert(p.text_document.uri.clone(), snapshot.doc.clone());
         let base = p.text_document.uri.as_str().to_owned();
         let resolution = tokio::task::spawn_blocking(move || {
@@ -1265,7 +1263,7 @@ impl LanguageServer for Backend {
         let snippets = self.snippets.load(Ordering::Relaxed);
         let mut items = Vec::new();
         if context.kind == CompletionKind::Destination || template {
-            let (_, mut documents) = self.workspace_documents().await?;
+            let WorkspaceView { mut documents, .. } = self.workspace_view().await?;
             documents.insert(p.text_document.uri.clone(), snapshot.doc.clone());
             let prefix = context.prefix.to_lowercase();
             for (uri, target) in documents {
