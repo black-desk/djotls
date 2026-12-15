@@ -20,7 +20,7 @@ pub struct FmtConfig {
 
 /// Format a Djot document and return the formatted string.
 pub fn format(input: &str, config: &FmtConfig) -> String {
-    let events = parser::parse_events(input);
+    let events = parser::parse_events_borrowed(input);
     let mut writer = FmtWriter::new(input, config);
     let mut out = String::new();
     writer.run(events, &mut out).unwrap();
@@ -73,7 +73,6 @@ impl TableData {
 }
 
 // State for accumulating inline / block attributes.
-#[derive(Clone)]
 struct AttrState {
     /// What kind of attribute we're currently building.
     pending: Option<AttrKind>,
@@ -446,11 +445,11 @@ impl<'a> FmtWriter<'a> {
 
     fn render_attr<W: std::fmt::Write>(
         &mut self,
-        attr: &AttrState,
+        words: &[String],
         out: &mut W,
     ) -> std::fmt::Result {
-        for word in Self::attr_words(attr) {
-            self.push_word(&word)?;
+        for word in words {
+            self.push_word(word)?;
             self.commit_word(true, out)?;
         }
         Ok(())
@@ -523,25 +522,17 @@ impl<'a> FmtWriter<'a> {
         // First pass: determine alignment for each row.
         // Per djot spec: a separator's alignment applies to the previous row
         // (the header) and all subsequent rows until the next separator.
-        let mut row_alignments: Vec<Vec<Alignment>> =
-            vec![vec![Alignment::Unspecified; num_cols]; td.rows.len()];
-        let mut current = vec![Alignment::Unspecified; num_cols];
+        let mut row_alignments: Vec<&[Alignment]> = vec![&[]; td.rows.len()];
+        let mut current: &[Alignment] = &[];
         for (i, row) in td.rows.iter().enumerate() {
             if let TableRow::Separator(alignments) = row {
-                current = alignments.clone();
-                while current.len() < num_cols {
-                    current.push(Alignment::Unspecified);
+                current = alignments;
+                // Retroactively apply to the previous data row (header).
+                if i > 0 && matches!(td.rows[i - 1], TableRow::Data(_)) {
+                    row_alignments[i - 1] = current;
                 }
-                row_alignments[i] = current.clone();
-                // Retroactively apply to the previous data row (header)
-                if i > 0 {
-                    if let TableRow::Data(_) = &td.rows[i - 1] {
-                        row_alignments[i - 1] = current.clone();
-                    }
-                }
-            } else {
-                row_alignments[i] = current.clone();
             }
+            row_alignments[i] = current;
         }
 
         // Second pass: render rows with correct alignment.
@@ -549,7 +540,7 @@ impl<'a> FmtWriter<'a> {
             if i == 0 {
                 self.pending_line.clone_from(&td.opening_prefix);
             }
-            let alignments = &row_alignments[i];
+            let alignments = row_alignments[i];
             match row {
                 TableRow::Separator(_) => {
                     self.apply_prefix();
@@ -878,8 +869,8 @@ impl<'a> FmtWriter<'a> {
                             // need indentation relative to their enclosing block.
                             // Keep the extra space off the opening line.
                             self.prefix.push(" ".to_string());
-                            let attr_snapshot = self.attr.clone();
-                            self.render_attr(&attr_snapshot, out)?;
+                            let words = Self::attr_words(&self.attr);
+                            self.render_attr(&words, out)?;
                             self.push_word("}")?;
                             self.commit_word(true, out)?;
                             self.prefix.pop();
@@ -1060,7 +1051,7 @@ impl<'a> FmtWriter<'a> {
                             self.attr.reset();
                         } else {
                             // Render accumulated inline attributes.
-                            let attr_snapshot = self.attr.clone();
+                            let words = Self::attr_words(&self.attr);
                             // An inner span's attribute is immediately followed
                             // by the outer span's ]{. Reserve those two columns
                             // when the short inner element can fit on one line.
@@ -1071,10 +1062,7 @@ impl<'a> FmtWriter<'a> {
                                 && !self.no_wrap
                             {
                                 let width = self.pending_word.width()
-                                    + Self::attr_words(&attr_snapshot)
-                                        .iter()
-                                        .map(|word| word.width() + 1)
-                                        .sum::<usize>()
+                                    + words.iter().map(|word| word.width() + 1).sum::<usize>()
                                     + 5; // {, space, }, then ]{
                                 if width <= self.max_cols
                                     && self.pending_line.width() + 1 + width > self.max_cols
@@ -1088,7 +1076,7 @@ impl<'a> FmtWriter<'a> {
                             // for standalone comments.
                             self.push_word("{")?;
                             self.commit_word(true, out)?;
-                            self.render_attr(&attr_snapshot, out)?;
+                            self.render_attr(&words, out)?;
                             self.push_word("}")?;
                             self.attr.reset();
                             self.in_inline_attrs = false;

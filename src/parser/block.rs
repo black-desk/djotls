@@ -174,8 +174,8 @@ fn get_list_styles(marker: &str) -> Vec<String> {
     Vec::new()
 }
 
-pub(super) struct EventParser {
-    subject: std::sync::Arc<str>,
+pub(super) struct EventParser<'a> {
+    subject: std::borrow::Cow<'a, str>,
     maxoffset: usize,
     len: usize,
     pos: usize,
@@ -192,8 +192,8 @@ pub(super) struct EventParser {
     done: bool,
 }
 
-impl EventParser {
-    pub(super) fn new(subject: std::sync::Arc<str>) -> Self {
+impl<'a> EventParser<'a> {
+    pub(super) fn new(subject: std::borrow::Cow<'a, str>) -> Self {
         let len = subject.len();
         let maxoffset = len - 1;
         EventParser {
@@ -255,7 +255,7 @@ impl EventParser {
             self.close_tip();
         }
         if container.content == ContentType::Inline {
-            container.inline_parser = Some(InlineParser::new(self.subject.clone()));
+            container.inline_parser = Some(InlineParser::new());
         }
         self.containers.push(container);
     }
@@ -618,8 +618,8 @@ impl EventParser {
         if cp(&self.subject, self.pos) != 123 {
             return false;
         }
-        let mut attribute_parser = AttributeParser::new(self.subject.clone());
-        let res = attribute_parser.feed(self.pos, self.starteol);
+        let mut attribute_parser = AttributeParser::new();
+        let res = attribute_parser.feed(&self.subject, self.pos, self.starteol);
         if res.0 == "fail" {
             return false;
         }
@@ -660,7 +660,7 @@ impl EventParser {
                 .slices
                 .push((self.pos, self.starteol));
             if let Some(ref mut ap) = self.containers[idx].attribute_parser {
-                let res = ap.feed(self.pos, self.endeol);
+                let res = ap.feed(&self.subject, self.pos, self.endeol);
                 self.containers[idx].extra.status = res.0.to_string();
                 if res.0 != "fail"
                     || find::find_pos(&self.subject, &PATT_ENDLINE, res.1 + 1, None).is_none()
@@ -686,7 +686,7 @@ impl EventParser {
         if let (Some(ac), Some(ref mut ip)) = (attr_container, self.containers.last_mut()) {
             if let Some(ref mut ip) = ip.inline_parser {
                 ip.attribute_slices = Some(ac.extra.slices);
-                ip.reparse_attributes();
+                ip.reparse_attributes(&self.subject);
                 // A container such as a block quote may already have consumed
                 // this line's prefix. Rewinding to the end of the rejected
                 // attribute would emit that prefix as paragraph text. A blank
@@ -819,14 +819,14 @@ impl EventParser {
         });
         self.add_match(self.pos, self.pos, "+para");
         if let Some(ref mut ip) = self.containers.last_mut().unwrap().inline_parser {
-            ip.feed(self.pos, self.endeol);
+            ip.feed(&self.subject, self.pos, self.endeol);
         }
     }
 
     // ---- Table parsing ----
 
     fn parse_table_cell(&mut self, ep: usize) -> Option<(usize, usize, Vec<Event>)> {
-        let mut inline_parser = InlineParser::new(self.subject.clone());
+        let mut inline_parser = InlineParser::new();
         let sp = self.pos - 1;
         let mut cell_ep = sp;
         self.skip_space(); // skip space after |
@@ -840,9 +840,9 @@ impl EventParser {
                     || inline_parser.verbatim > 0
                     || (nextbar > 0 && self.subject.as_bytes()[nextbar - 1] == b'\\')
                 {
-                    inline_parser.feed(self.pos, nextbar);
+                    inline_parser.feed(&self.subject, self.pos, nextbar);
                 } else {
-                    inline_parser.feed(self.pos, nextbar - 1);
+                    inline_parser.feed(&self.subject, self.pos, nextbar - 1);
                     cell_ep = nextbar;
                     cell_complete = true;
                 }
@@ -852,7 +852,7 @@ impl EventParser {
             }
         }
         if cell_complete {
-            Some((sp, cell_ep, inline_parser.get_matches()))
+            Some((sp, cell_ep, inline_parser.get_matches(&self.subject)))
         } else {
             None
         }
@@ -1041,7 +1041,7 @@ impl EventParser {
                     self.add_match(startpos, self.endeol, "str");
                 } else if tip_content == Some(ContentType::Inline) && !is_blank {
                     if let Some(ref mut ip) = self.containers.last_mut().unwrap().inline_parser {
-                        ip.feed(self.pos, self.endeol);
+                        ip.feed(&self.subject, self.pos, self.endeol);
                     }
                 }
             }
@@ -1099,7 +1099,7 @@ impl EventParser {
             match container.name.as_str() {
                 "para" | "heading" | "caption" => {
                     if let Some(ip) = container.inline_parser {
-                        let inline_matches = ip.get_matches();
+                        let inline_matches = ip.get_matches(&self.subject);
                         let mut last: Option<&Event> = None;
                         for m in inline_matches {
                             if let Some(l) = last {
@@ -1168,7 +1168,7 @@ impl EventParser {
                         if let Some(ref mut ip) = self.containers.last_mut().unwrap().inline_parser
                         {
                             ip.attribute_slices = Some(container.extra.slices);
-                            ip.reparse_attributes();
+                            ip.reparse_attributes(&self.subject);
                         }
                         self.close_tip();
                     } else {
@@ -1232,7 +1232,7 @@ impl EventParser {
 const C_SPACE: u32 = 32;
 const C_TAB: u32 = 9;
 
-impl Iterator for EventParser {
+impl Iterator for EventParser<'_> {
     type Item = Event;
 
     fn next(&mut self) -> Option<Event> {
@@ -1258,7 +1258,7 @@ impl Iterator for EventParser {
     }
 }
 
-impl std::iter::FusedIterator for EventParser {}
+impl std::iter::FusedIterator for EventParser<'_> {}
 
 #[cfg(test)]
 mod tests {

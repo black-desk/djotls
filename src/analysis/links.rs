@@ -46,16 +46,22 @@ pub(crate) fn same_document(left: &str, right: &str) -> bool {
 
 impl Resolver {
     pub fn new(documents: impl IntoIterator<Item = (String, Arc<Document>)>) -> Self {
+        Self::from_documents(documents)
+    }
+
+    pub(super) fn from_documents(
+        documents: impl IntoIterator<Item = (impl AsRef<str>, Arc<Document>)>,
+    ) -> Self {
         let mut files = HashMap::new();
         let mut snapshots = HashMap::new();
         for (uri, doc) in documents {
-            let Ok(mut uri) = Url::parse(&uri) else {
+            let Ok(mut uri) = Url::parse(uri.as_ref()) else {
                 continue;
             };
             uri.set_fragment(None);
             uri.set_query(None);
             if let Ok(path) = uri.to_file_path() {
-                files.insert(path, File::Djot(doc.clone()));
+                files.insert(path, File::Djot(Arc::clone(&doc)));
             }
             snapshots.insert(uri, doc);
         }

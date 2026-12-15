@@ -56,15 +56,16 @@ fn intersects(a: &Range<usize>, b: &Range<usize>) -> bool {
 
 impl Rename {
     pub fn new(documents: HashMap<String, Arc<Document>>) -> Self {
-        let resolver = Resolver::new(
-            documents
-                .iter()
-                .map(|(uri, doc)| (uri.clone(), doc.clone())),
-        );
+        let resolver =
+            Resolver::from_documents(documents.iter().map(|(uri, doc)| (uri, Arc::clone(doc))));
         Self {
             documents,
             resolver,
         }
+    }
+
+    pub fn into_documents(self) -> HashMap<String, Arc<Document>> {
+        self.documents
     }
 
     fn definition_target(uri: &str, doc: Arc<Document>, definition: usize) -> Option<Target> {

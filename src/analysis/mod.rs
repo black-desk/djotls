@@ -13,7 +13,7 @@ pub mod references;
 pub mod rename;
 pub mod structure;
 pub mod text;
-use crate::parser::{parse_events, Event};
+use crate::parser::{parse_events_borrowed, Event};
 use std::{
     collections::{HashMap, HashSet},
     ops::Range,
@@ -243,7 +243,7 @@ fn definition_lookup(
 
 impl Document {
     pub fn new(source: String) -> Self {
-        let events: Vec<_> = parse_events(&source).collect();
+        let events: Vec<_> = parse_events_borrowed(&source).collect();
         let block_starts = block_starts(&source, &events);
         let lines = LineIndex::new(&source);
         let mut doc = Self {
@@ -635,7 +635,7 @@ impl Document {
             .get(index + 1)
             .copied()
             .unwrap_or(self.source.len());
-        let events: Vec<_> = parse_events(&self.source[start..end])
+        let events: Vec<_> = parse_events_borrowed(&self.source[start..end])
             .map(|mut event| {
                 event.startpos += start;
                 event.endpos += start;
@@ -856,7 +856,7 @@ mod completion_tests {
     use super::*;
 
     fn compare(source: String, name: &str) {
-        let events: Vec<_> = parse_events(&source).collect();
+        let events: Vec<_> = parse_events_borrowed(&source).collect();
         let doc = Document::new(source);
         for offset in 0..=doc.source.len() + 1 {
             assert_eq!(

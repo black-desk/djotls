@@ -90,7 +90,6 @@ fn has_brace(subject: &str, pos: usize) -> bool {
 }
 
 pub struct InlineParser {
-    subject: std::sync::Arc<str>,
     matches: Vec<Event>,
     openers: OpenerMap,
     pub verbatim: usize,
@@ -109,9 +108,8 @@ pub struct InlineParser {
 }
 
 impl InlineParser {
-    pub fn new(subject: std::sync::Arc<str>) -> Self {
+    pub fn new() -> Self {
         InlineParser {
-            subject,
             matches: Vec::new(),
             openers: Vec::new(),
             verbatim: 0,
@@ -150,7 +148,7 @@ impl InlineParser {
         pos + 1
     }
 
-    pub fn reparse_attributes(&mut self) {
+    pub fn reparse_attributes(&mut self, subject: &str) {
         let slices = self.attribute_slices.take();
         if slices.is_none() {
             return;
@@ -170,16 +168,14 @@ impl InlineParser {
         self.attribute_parser = None;
         self.attribute_start = None;
         for (sp, ep) in slices {
-            self.feed(sp, ep);
+            self.feed(subject, sp, ep);
         }
         self.allow_attributes = true;
     }
 
-    pub fn get_matches(mut self) -> Vec<Event> {
-        let source = self.subject.clone();
-        let subject = source.as_ref();
+    pub fn get_matches(mut self, subject: &str) -> Vec<Event> {
         if self.attribute_parser.is_some() {
-            self.reparse_attributes();
+            self.reparse_attributes(subject);
         }
 
         // remove trailing softbreak and any spaces
@@ -315,15 +311,14 @@ impl InlineParser {
     /// betweenMatched: handles emphasis, strong, subscript, superscript, etc.
     fn between_matched(
         &mut self,
+        subject: &str,
         c_char: &str,
         annotation: &str,
         defaultmatch: &str,
         opentest: fn(&str, usize) -> bool,
-        pos: usize,
-        endpos: usize,
+        range: std::ops::RangeInclusive<usize>,
     ) -> usize {
-        let source = self.subject.clone();
-        let subject = source.as_ref();
+        let (pos, endpos) = range.into_inner();
         let co_find = find::find_pos(subject, &PATT_NONSPACE, pos + 1, None);
         // NOTE: JS calls find(subject, pattNonspace, pos - 1) unconditionally,
         // relying on the regex engine to return null for pos == -1. We guard
@@ -447,11 +442,15 @@ impl InlineParser {
         }
     }
 
-    fn emit_image_marker(&mut self, opener_start: usize, opener_match: usize) -> bool {
+    fn emit_image_marker(
+        &mut self,
+        subject: &str,
+        opener_start: usize,
+        opener_match: usize,
+    ) -> bool {
         let Some(marker) = opener_start.checked_sub(1) else {
             return false;
         };
-        let subject = self.subject.as_ref();
         if cp(subject, marker) != C_BANG || (marker > 0 && cp(subject, marker - 1) == C_BACKSLASH) {
             return false;
         }
@@ -469,10 +468,7 @@ impl InlineParser {
         true
     }
 
-    fn handle_right_bracket(&mut self, pos: usize, endpos: usize) -> Option<usize> {
-        let source = self.subject.clone();
-        let subject = source.as_ref();
-
+    fn handle_right_bracket(&mut self, subject: &str, pos: usize, endpos: usize) -> Option<usize> {
         // Find the [ openers
         let ob_idx = self.openers.iter().position(|(k, _)| *k == "[")?;
 
@@ -508,7 +504,7 @@ impl InlineParser {
             // convert all matches inside reference to str
             self.str_matches(sub_ep + 1, pos - 1);
 
-            if self.emit_image_marker(opener_startpos, opener_match_index) {
+            if self.emit_image_marker(subject, opener_startpos, opener_match_index) {
                 self.add_match_at(
                     opener_match_index,
                     opener_startpos,
@@ -572,7 +568,7 @@ impl InlineParser {
         None
     }
 
-    fn handle_right_paren(&mut self, pos: usize, _endpos: usize) -> Option<usize> {
+    fn handle_right_paren(&mut self, subject: &str, pos: usize, _endpos: usize) -> Option<usize> {
         if !self.destination {
             return None;
         }
@@ -606,7 +602,7 @@ impl InlineParser {
                     // convert matches inside destination to str
                     self.str_matches(opener_subendpos + 1, pos - 1);
 
-                    if self.emit_image_marker(opener_startpos, opener_match_index) {
+                    if self.emit_image_marker(subject, opener_startpos, opener_match_index) {
                         self.add_match_at(
                             opener_match_index,
                             opener_startpos,
@@ -649,23 +645,15 @@ impl InlineParser {
         None
     }
 
-    fn handle_hyphen(&mut self, pos: usize, endpos: usize) -> Option<usize> {
-        let source = self.subject.clone();
-        let subject = source.as_ref();
+    fn handle_hyphen(&mut self, subject: &str, pos: usize, endpos: usize) -> Option<usize> {
         // check for delete with braces
         // Note: JS checks codePointAt(pos+1) without endpos guard (lookahead)
         let has_open_brace = pos > 0 && cp(subject, pos - 1) == C_LEFT_BRACE;
         let has_close_brace = cp(subject, pos + 1) == C_RIGHT_BRACE;
 
         if has_open_brace || has_close_brace {
-            let newpos = self.between_matched(
-                "-",
-                "delete",
-                "str",
-                |s: &str, p: usize| has_brace(s, p),
-                pos,
-                endpos,
-            );
+            let newpos =
+                self.between_matched(subject, "-", "delete", "str", has_brace, pos..=endpos);
             return Some(newpos);
         }
 
@@ -713,10 +701,7 @@ impl InlineParser {
         Some(p)
     }
 
-    pub fn feed(&mut self, startpos: usize, endpos: usize) {
-        let source = self.subject.clone();
-        let subject = source.as_ref();
-
+    pub fn feed(&mut self, subject: &str, startpos: usize, endpos: usize) {
         if self.firstpos == -1 || (startpos as isize) < self.firstpos {
             self.firstpos = startpos as isize;
         }
@@ -731,7 +716,11 @@ impl InlineParser {
                 let sp = pos;
                 let next_special = find_special(subject, pos, endpos);
                 let ep2 = next_special.unwrap_or(endpos);
-                let (status, ep) = self.attribute_parser.as_mut().unwrap().feed(sp, ep2);
+                let (status, ep) = self
+                    .attribute_parser
+                    .as_mut()
+                    .unwrap()
+                    .feed(subject, sp, ep2);
 
                 if status == "done" {
                     let attribute_start = self.attribute_start;
@@ -749,7 +738,7 @@ impl InlineParser {
                     self.pending_span = None;
                     pos = ep + 1;
                 } else if status == "fail" {
-                    self.reparse_attributes();
+                    self.reparse_attributes(subject);
                     pos = sp;
                 } else {
                     // continue
@@ -939,34 +928,55 @@ impl InlineParser {
                         }
                     }
                     C_TILDE => Some(self.between_matched(
+                        subject,
                         "~",
                         "subscript",
                         "str",
                         |_s, _p| true,
-                        pos,
-                        endpos,
+                        pos..=endpos,
                     )),
                     C_HAT => Some(self.between_matched(
+                        subject,
                         "^",
                         "superscript",
                         "str",
                         |_s, _p| true,
-                        pos,
-                        endpos,
+                        pos..=endpos,
                     )),
-                    C_UNDERSCORE => {
-                        Some(self.between_matched("_", "emph", "str", |_s, _p| true, pos, endpos))
-                    }
-                    C_ASTERISK => {
-                        Some(self.between_matched("*", "strong", "str", |_s, _p| true, pos, endpos))
-                    }
-                    C_PLUS => {
-                        Some(self.between_matched("+", "insert", "str", has_brace, pos, endpos))
-                    }
-                    C_EQUALS => {
-                        Some(self.between_matched("=", "mark", "str", has_brace, pos, endpos))
-                    }
+                    C_UNDERSCORE => Some(self.between_matched(
+                        subject,
+                        "_",
+                        "emph",
+                        "str",
+                        |_s, _p| true,
+                        pos..=endpos,
+                    )),
+                    C_ASTERISK => Some(self.between_matched(
+                        subject,
+                        "*",
+                        "strong",
+                        "str",
+                        |_s, _p| true,
+                        pos..=endpos,
+                    )),
+                    C_PLUS => Some(self.between_matched(
+                        subject,
+                        "+",
+                        "insert",
+                        "str",
+                        has_brace,
+                        pos..=endpos,
+                    )),
+                    C_EQUALS => Some(self.between_matched(
+                        subject,
+                        "=",
+                        "mark",
+                        "str",
+                        has_brace,
+                        pos..=endpos,
+                    )),
                     C_SINGLE_QUOTE => Some(self.between_matched(
+                        subject,
                         "'",
                         "single_quoted",
                         "right_single_quote",
@@ -986,24 +996,22 @@ impl InlineParser {
                                     || prev == C_LEFT_BRACKET
                             }
                         },
-                        pos,
-                        endpos,
+                        pos..=endpos,
                     )),
                     C_DOUBLE_QUOTE => Some(self.between_matched(
+                        subject,
                         "\"",
                         "double_quoted",
                         "left_double_quote",
                         |_s, _p| true,
-                        pos,
-                        endpos,
+                        pos..=endpos,
                     )),
                     C_LEFT_BRACE => {
                         if find::find_pos(subject, &PATT_DELIM, pos + 1, Some(endpos)).is_some() {
                             self.add_match(pos, pos, "open_marker");
                             Some(pos + 1)
                         } else if self.allow_attributes {
-                            self.attribute_parser =
-                                Some(AttributeParser::new(self.subject.clone()));
+                            self.attribute_parser = Some(AttributeParser::new());
                             self.attribute_start = Some(pos);
                             self.attribute_slices = None;
                             Some(pos)
@@ -1037,7 +1045,7 @@ impl InlineParser {
                         self.add_opener("[", pos, pos, "str");
                         Some(pos + 1)
                     }
-                    C_RIGHT_BRACKET => self.handle_right_bracket(pos, endpos),
+                    C_RIGHT_BRACKET => self.handle_right_bracket(subject, pos, endpos),
                     C_LEFT_PAREN => {
                         if !self.destination {
                             None
@@ -1046,8 +1054,8 @@ impl InlineParser {
                             Some(pos + 1)
                         }
                     }
-                    C_RIGHT_PAREN => self.handle_right_paren(pos, endpos),
-                    C_HYPHEN => self.handle_hyphen(pos, endpos),
+                    C_RIGHT_PAREN => self.handle_right_paren(subject, pos, endpos),
+                    C_HYPHEN => self.handle_hyphen(subject, pos, endpos),
                     _ => None,
                 };
 
