@@ -56,6 +56,9 @@ fn check_stdin_exit_codes_width_and_conflicting_options() {
         ("word   word\n", vec!["--check"], 1),
         ("word word\n", vec!["--check", "-c", "4"], 1),
         ("word\n", vec!["--check", "-i"], 2),
+        ("word\n", vec!["--events", "-i"], 2),
+        ("word\n", vec!["--events", "--check"], 2),
+        ("word\n", vec!["--events", "-c", "4"], 2),
     ] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_djotfmt"))
             .args(args)
@@ -112,4 +115,40 @@ fn check_reports_all_unformatted_files_without_writing() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn events_print_json_lines_with_utf8_byte_offsets() {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_djotfmt"))
+        .arg("--events")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all("é".as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let events: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        events,
+        [
+            serde_json::json!({"startpos": 0, "endpos": 0, "annot": "+para"}),
+            serde_json::json!({"startpos": 0, "endpos": 1, "annot": "str"}),
+            serde_json::json!({"startpos": 2, "endpos": 2, "annot": "-para"}),
+        ]
+    );
 }

@@ -2,13 +2,6 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#[path = "../src/fmt.rs"]
-mod fmt;
-// This custom harness does not register the parser module's unit tests.
-#[allow(dead_code)]
-#[path = "../src/parser/mod.rs"]
-mod parser;
-
 mod common;
 
 use libtest_mimic::{Arguments, Failed, Trial};
@@ -60,9 +53,8 @@ fn run_format_test(
     let expected = std::fs::read_to_string(&expected_path).map_err(|e| e.to_string())?;
 
     let max_cols = parse_max_cols(&input);
-    let config = fmt::FmtConfig { max_cols };
 
-    let output = fmt::format(&input, &config);
+    let output = common::format(&input, max_cols)?;
 
     assert_eq!(
         output,
@@ -77,18 +69,16 @@ fn run_idempotent_test(path: std::path::PathBuf) -> Result<(), Failed> {
     let input = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
 
     let max_cols = parse_max_cols(&input);
-    let config = fmt::FmtConfig { max_cols };
 
-    let output = fmt::format(&input, &config);
+    let output = common::format(&input, max_cols)?;
 
     assert_eq!(output, input, "idempotent test failed for {:?}", path);
     Ok(())
 }
 
 fn run_upstream_idempotent_test(input: &str, max_cols: usize) -> Result<(), Failed> {
-    let config = fmt::FmtConfig { max_cols };
-    let formatted = fmt::format(input, &config);
-    let reformatted = fmt::format(&formatted, &config);
+    let formatted = common::format(input, max_cols)?;
+    let reformatted = common::format(&formatted, max_cols)?;
     assert_eq!(
         reformatted, formatted,
         "upstream formatter idempotency failed at {max_cols} columns; input: {input:?}"

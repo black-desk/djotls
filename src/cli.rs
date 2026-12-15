@@ -27,6 +27,13 @@ pub struct Cli {
     )]
     pub check: bool,
 
+    #[arg(
+        long,
+        conflicts_with_all = ["check", "inplace", "columns"],
+        help = "Print parser events as JSON lines instead of formatting"
+    )]
+    pub events: bool,
+
     #[clap(
         short,
         help = "Set the maximum number of allowed columns",
