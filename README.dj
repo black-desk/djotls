@@ -28,6 +28,8 @@ cargo build --release
 
 ## Install
 
+The Cargo package provides the `djotfmt` and `djotls` executables.
+
 ``` bash
 cargo install --path .
 ```

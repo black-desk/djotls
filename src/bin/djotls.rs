@@ -1,6 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Chen Linxuan <me@black-desk.cn>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[path = "../analysis/mod.rs"]
+mod analysis;
+#[path = "../fmt.rs"]
+mod fmt;
+#[path = "../parser/mod.rs"]
+mod parser;
+#[path = "../workspace.rs"]
+mod workspace;
+
 #[path = "../lsp.rs"]
 mod lsp;
 

@@ -4,6 +4,8 @@
 
 [package]
 name = "djotls"
+# This package exposes command-line tools only.
+autolib = false
 default-run = "djotfmt"
 # To release, update this version and Cargo.lock, then merge to master.
 # After CI passes, CD creates v<version> and publishes the binaries and crate.

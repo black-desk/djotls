@@ -9,7 +9,7 @@ use super::{
     rename::Edit,
     span_range, spans, Document, SymbolKind,
 };
-use crate::parser::{parse_events_borrowed, Event};
+use crate::parser::{parse_events, Event};
 use std::ops::Range;
 
 fn intersects(range: &Range<usize>, selection: &Range<usize>) -> bool {
@@ -54,7 +54,7 @@ impl Document {
     /// New labels reserve unresolved uses too, so creating a definition cannot
     /// silently capture a reference that previously had no target.
     pub fn inline_links_to_references(&self, selection: Range<usize>) -> Vec<Vec<Edit>> {
-        let events: Vec<_> = parse_events_borrowed(&self.source).collect();
+        let events: Vec<_> = parse_events(&self.source).collect();
         let spans = spans(&events);
         let used = self
             .definitions
@@ -191,7 +191,7 @@ impl Document {
         selection: Range<usize>,
         resolver: &mut Resolver,
     ) -> Vec<Edit> {
-        let events: Vec<_> = parse_events_borrowed(&self.source).collect();
+        let events: Vec<_> = parse_events(&self.source).collect();
         let spans = spans(&events);
         let mut edits = Vec::new();
         for label in spans.iter().filter(|span| span.tag == "linktext") {
@@ -280,7 +280,7 @@ impl Document {
             for text in candidates {
                 let mut source = self.source.clone();
                 source.replace_range(full.clone(), &text);
-                if signature(&source, parse_events_borrowed(&source)) == expected {
+                if signature(&source, parse_events(&source)) == expected {
                     edits.push(Edit { range: full, text });
                     break;
                 }

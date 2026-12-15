@@ -3,7 +3,7 @@
 
 //! Protocol adapter using tower-lsp-server; analysis is independent of its types
 //! and async runtime. Protocol positions use UTF-16; analysis uses UTF-8 bytes.
-use djotls::{
+use crate::{
     analysis::{
         links::{Resolution, Resolver},
         moves::{self, Moves},

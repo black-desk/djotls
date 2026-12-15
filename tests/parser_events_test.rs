@@ -2,13 +2,20 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#[path = "../src/fmt.rs"]
+mod fmt;
+// This custom harness does not register the parser module's unit tests.
+#[allow(dead_code)]
+#[path = "../src/parser/mod.rs"]
+mod parser;
+
 mod common;
 
 use libtest_mimic::{Arguments, Failed, Trial};
 use pretty_assertions::assert_eq;
 
 /// Format events as a string matching djot CLI output.
-fn format_events(events: &[djotls::parser::Event]) -> String {
+fn format_events(events: &[parser::Event]) -> String {
     if events.is_empty() {
         return "[]".to_string();
     }
@@ -106,9 +113,9 @@ fn run_formatter_semantics(input: &str, max_cols: usize) -> Result<(), Failed> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    let formatted = djotls::fmt::format(input, &djotls::fmt::FmtConfig { max_cols });
+    let formatted = fmt::format(input, &fmt::FmtConfig { max_cols });
     assert_eq!(
-        djotls::fmt::format(&formatted, &djotls::fmt::FmtConfig { max_cols }),
+        fmt::format(&formatted, &fmt::FmtConfig { max_cols }),
         formatted,
         "formatter must also be idempotent"
     );
@@ -310,10 +317,10 @@ fn run_parser_event_test(test_file: &str, case_index: usize, input: &str) -> Res
     let map = build_byte_to_utf16_map(&normalized);
 
     // Get Rust parser output (byte offsets) and convert to UTF-16 positions
-    let rust_events = djotls::parser::parse_events(input);
-    let utf16_events: Vec<djotls::parser::Event> = rust_events
+    let rust_events = parser::parse_events(input);
+    let utf16_events: Vec<parser::Event> = rust_events
         .into_iter()
-        .map(|ev| djotls::parser::Event {
+        .map(|ev| parser::Event {
             startpos: map.get(ev.startpos).copied().unwrap_or(0),
             endpos: map.get(ev.endpos).copied().unwrap_or(0),
             annot: ev.annot,
@@ -468,8 +475,7 @@ fn main() {
             format!("attribute-continuation::{name}"),
             move || {
                 assert_eq!(
-                    djotls::parser::parse_events(input)
-                        .any(|event| event.annot == "+block_attributes"),
+                    parser::parse_events(input).any(|event| event.annot == "+block_attributes"),
                     block_attributes,
                     "{name}: block attribute or paragraph"
                 );

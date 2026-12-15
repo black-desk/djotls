@@ -20,7 +20,7 @@ pub struct FmtConfig {
 
 /// Format a Djot document and return the formatted string.
 pub fn format(input: &str, config: &FmtConfig) -> String {
-    let events = parser::parse_events_borrowed(input);
+    let events = parser::parse_events(input);
     let mut writer = FmtWriter::new(input, config);
     let mut out = String::new();
     writer.run(events, &mut out).unwrap();
