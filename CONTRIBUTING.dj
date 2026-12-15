@@ -112,6 +112,12 @@ With `djotfmt`, use `-vv` to log parser events and source text, or
 cargo run --bin djotfmt -- -vvv input.dj
 ```
 
+Use `djotfmt --events input.dj` to write parse events as JSON Lines.
+Each event contains `startpos`, `endpos` and `annot`. Offsets count
+UTF-8 bytes, include both endpoints and are relative to each input file.
+An event may refer to the virtual newline appended to an input that
+lacks one.
+
 For language server issues, build with `cargo build --bin djotls` and
 point your editor'}s LSP client at the absolute path to
 `target/debug/djotls`. Use the client'}s LSP log to inspect requests and

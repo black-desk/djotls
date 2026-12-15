@@ -2,7 +2,7 @@
 
 # Memory measurement
 
-These opt-in developer probes complement the [test workflow](
+This opt-in developer probe complements the [test workflow](
 ../CONTRIBUTING.dj#Test). The snapshot design and its memory tradeoff
 are documented beside `Document` in [the analysis
 module](../src/analysis/mod.rs).
@@ -73,26 +73,13 @@ cost for this fixture. Massif changes allocator behavior, so its heap
 measurements are separate from the uninstrumented RSS and glibc
 diagnostic measurements above.
 
-## Analysis allocation probe
+## Historical analysis allocation measurements
 
-To measure bytes requested by document analysis rather than process RSS,
-run:
-
-``` sh
-cargo test --release --test analysis_memory_test -- --ignored --exact analysis_memory_probe --nocapture --test-threads=1
-```
-
-This separate test binary wraps Rust'}s system allocator with
-allocation-free counters. It measures retained requested bytes and peak
-requested bytes during `Document::new`, including source text, temporary
-event storage, annotation strings and analysis tables. Retained bytes
-exclude the released event stream. The probe also measures temporary
-completion allocations and checks that each query returns to its
-retained-allocation baseline. Inputs and warmed, shared parser regex
-caches are outside the baseline. Allocator padding, freed arenas, LSP
-runtime and Git indexing metadata are excluded. Peak accounting does not
-include internal implementation details of the underlying allocator'}s
-`realloc`.
+Previous runs used a test allocator to count Rust-requested bytes during
+document construction and completion. The process probe above measures
+RSS for the shipped language server, including allocator retention and
+runtime overhead. Exact live allocation counts require an allocator
+profiler.
 
 Before switching snapshot events to a boxed slice, one x86\_64 release
 run produced the following results. File measurements refer to their
@@ -112,7 +99,7 @@ headings, paragraphs, emphasis, code, Unicode and external links. Dense
 markup repeats ``*a* _b_ `c` [d](https://example.com)`` with spaces; it
 is a synthetic high-event-density case. The corpus measurement keeps all
 1000 analyses alive at once. Each document/corpus dropped back to its
-allocator baseline; the test checks this explicitly.
+allocator baseline in those runs.
 
 An `Event` occupies 40 bytes on this platform: two byte offsets and an
 owned string header. The 1 MiB mixed sample had 115584 events, capacity
@@ -139,8 +126,7 @@ block index removes both from long-lived snapshots. Construction still
 uses a temporary event vector, so lower retained memory does not imply a
 lower construction peak. These are Rust-requested bytes, excluding
 allocator padding and RSS. File-based measurements above describe the
-files at the time of the historical run; rerun the probe for their
-current contents.
+files at the time of the historical run.
 
 These measurements include source text and all retained analysis
 records, not just parsing boundaries. All counted allocations returned

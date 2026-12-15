@@ -2,20 +2,43 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#[path = "../src/fmt.rs"]
-mod fmt;
-// This custom harness does not register the parser module's unit tests.
-#[allow(dead_code)]
-#[path = "../src/parser/mod.rs"]
-mod parser;
-
 mod common;
 
 use libtest_mimic::{Arguments, Failed, Trial};
 use pretty_assertions::assert_eq;
 
+struct Event {
+    startpos: usize,
+    endpos: usize,
+    annot: String,
+}
+
+fn rust_events(input: &str) -> Result<Vec<Event>, Failed> {
+    let output = common::run_djotfmt(input, &["--events"])?;
+    output
+        .lines()
+        .map(|line| {
+            let event: serde_json::Value = serde_json::from_str(line)?;
+            let offset = |key: &str| {
+                event[key]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or_else(|| Failed::from(format!("invalid {key} in event: {line}")))
+            };
+            Ok(Event {
+                startpos: offset("startpos")?,
+                endpos: offset("endpos")?,
+                annot: event["annot"]
+                    .as_str()
+                    .ok_or_else(|| Failed::from(format!("invalid annotation: {line}")))?
+                    .to_owned(),
+            })
+        })
+        .collect()
+}
+
 /// Format events as a string matching djot CLI output.
-fn format_events(events: &[parser::Event]) -> String {
+fn format_events(events: &[Event]) -> String {
     if events.is_empty() {
         return "[]".to_string();
     }
@@ -113,9 +136,9 @@ fn run_formatter_semantics(input: &str, max_cols: usize) -> Result<(), Failed> {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    let formatted = fmt::format(input, &fmt::FmtConfig { max_cols });
+    let formatted = common::format(input, max_cols)?;
     assert_eq!(
-        fmt::format(&formatted, &fmt::FmtConfig { max_cols }),
+        common::format(&formatted, max_cols)?,
         formatted,
         "formatter must also be idempotent"
     );
@@ -317,10 +340,10 @@ fn run_parser_event_test(test_file: &str, case_index: usize, input: &str) -> Res
     let map = build_byte_to_utf16_map(&normalized);
 
     // Get Rust parser output (byte offsets) and convert to UTF-16 positions
-    let rust_events = parser::parse_events(input);
-    let utf16_events: Vec<parser::Event> = rust_events
+    let rust_events = rust_events(input)?;
+    let utf16_events: Vec<Event> = rust_events
         .into_iter()
-        .map(|ev| parser::Event {
+        .map(|ev| Event {
             startpos: map.get(ev.startpos).copied().unwrap_or(0),
             endpos: map.get(ev.endpos).copied().unwrap_or(0),
             annot: ev.annot,
@@ -334,7 +357,7 @@ fn run_parser_event_test(test_file: &str, case_index: usize, input: &str) -> Res
         "{}: case #{} (input: {:?})",
         test_file,
         case_index,
-        &input[..input.len().min(80)]
+        input.chars().take(80).collect::<String>()
     );
     Ok(())
 }
@@ -475,7 +498,9 @@ fn main() {
             format!("attribute-continuation::{name}"),
             move || {
                 assert_eq!(
-                    parser::parse_events(input).any(|event| event.annot == "+block_attributes"),
+                    rust_events(input)?
+                        .into_iter()
+                        .any(|event| event.annot == "+block_attributes"),
                     block_attributes,
                     "{name}: block attribute or paragraph"
                 );

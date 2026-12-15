@@ -93,3 +93,36 @@ pub fn discover_documents() -> Vec<std::path::PathBuf> {
     documents.dedup();
     documents
 }
+
+/// Run the built formatter with stdin and collect stdout.
+pub fn run_djotfmt(input: &str, args: &[&str]) -> Result<String, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_djotfmt"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("failed to start djotfmt: {error}"))?;
+    let mut stdin = child.stdin.take().unwrap();
+    let (output, write_result) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(input.as_bytes()));
+        (child.wait_with_output(), writer.join().unwrap())
+    });
+    let output = output.map_err(|error| format!("failed to wait for djotfmt: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "djotfmt exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    write_result.map_err(|error| format!("failed to write to djotfmt: {error}"))?;
+    String::from_utf8(output.stdout).map_err(|error| error.to_string())
+}
+
+pub fn format(input: &str, max_cols: usize) -> Result<String, String> {
+    run_djotfmt(input, &["-c", &max_cols.to_string()])
+}
