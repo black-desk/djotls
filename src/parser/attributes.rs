@@ -29,7 +29,6 @@ fn is_key_char(c: char) -> bool {
 }
 
 pub struct AttributeParser {
-    subject: std::sync::Arc<str>,
     state: State,
     begin: Option<usize>,
     lastpos: Option<usize>,
@@ -37,9 +36,8 @@ pub struct AttributeParser {
 }
 
 impl AttributeParser {
-    pub fn new(subject: std::sync::Arc<str>) -> Self {
+    pub fn new() -> Self {
         AttributeParser {
-            subject,
             state: State::Start,
             begin: None,
             lastpos: None,
@@ -63,16 +61,16 @@ impl AttributeParser {
     ///   character bytes fall through to "other character" branches.
     /// - JS does the same: pos advances by 1 (UTF-16 code unit), not by
     ///   character, so it also sees partial character units.
-    fn char_at(&self, pos: usize) -> Option<char> {
-        self.subject.as_bytes().get(pos).copied().map(|b| b as char)
+    fn char_at(subject: &str, pos: usize) -> Option<char> {
+        subject.as_bytes().get(pos).copied().map(|b| b as char)
     }
 
     /// Feed parser a slice of text from startpos to endpos inclusive.
     /// Returns (status, position) where status is "done", "fail", or "continue".
-    pub fn feed(&mut self, startpos: usize, endpos: usize) -> (&'static str, usize) {
+    pub fn feed(&mut self, subject: &str, startpos: usize, endpos: usize) -> (&'static str, usize) {
         let mut pos = startpos;
         while pos <= endpos {
-            let c = self.char_at(pos);
+            let c = Self::char_at(subject, pos);
             let c = match c {
                 Some(c) => c,
                 None => {

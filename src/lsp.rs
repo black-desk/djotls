@@ -748,10 +748,7 @@ impl LanguageServer for Backend {
             version: item.version,
             doc: Arc::new(Document::new(item.text)),
         });
-        self.documents
-            .write()
-            .unwrap()
-            .insert(item.uri.clone(), snapshot.clone());
+        self.documents.write().unwrap().insert(item.uri, snapshot);
         let _ = self.refresh_diagnostics().await;
     }
 
@@ -766,16 +763,16 @@ impl LanguageServer for Backend {
             if params.text_document.version <= old.version {
                 return;
             }
-            let mut source = old.doc.source.clone();
+            let mut source = None;
             for change in params.content_changes {
                 if let Some(range) = change.range {
-                    let index = LineIndex::new(&source);
-                    let Some(start) =
-                        index.offset(&source, range.start.line, range.start.character)
+                    let source = source.get_or_insert_with(|| old.doc.source.clone());
+                    let index = LineIndex::new(source);
+                    let Some(start) = index.offset(source, range.start.line, range.start.character)
                     else {
                         return;
                     };
-                    let Some(end) = index.offset(&source, range.end.line, range.end.character)
+                    let Some(end) = index.offset(source, range.end.line, range.end.character)
                     else {
                         return;
                     };
@@ -784,14 +781,17 @@ impl LanguageServer for Backend {
                     }
                     source.replace_range(start..end, &change.text);
                 } else {
-                    source = change.text;
+                    source = Some(change.text);
                 }
             }
             let snapshot = Arc::new(Snapshot {
                 version: params.text_document.version,
-                doc: Arc::new(Document::new(source)),
+                doc: source.map_or_else(
+                    || Arc::clone(&old.doc),
+                    |source| Arc::new(Document::new(source)),
+                ),
             });
-            docs.insert(params.text_document.uri.clone(), snapshot);
+            docs.insert(params.text_document.uri, snapshot);
         }
         let _ = self.refresh_diagnostics().await;
     }
@@ -913,7 +913,7 @@ impl LanguageServer for Backend {
         let source_doc = source.doc.clone();
         let can_move = self.file_rename_edits.load(Ordering::Relaxed);
         let (edits, resource) = tokio::task::spawn_blocking(move || {
-            let mut rename = Rename::new(documents.clone());
+            let mut rename = Rename::new(documents);
             if let Some(target) = rename.target(&uri, at) {
                 return rename
                     .plan(target, &params.new_name)
@@ -942,7 +942,7 @@ impl LanguageServer for Backend {
                 return Err("The destination parent directory does not exist".into());
             }
             let moves = Moves::new([(target.uri.to_string(), new_uri.to_string())])?;
-            let edits = moves.plan(documents)?;
+            let edits = moves.plan(rename.into_documents())?;
             let resource = RenameFile {
                 old_uri: target
                     .uri

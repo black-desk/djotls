@@ -23,11 +23,8 @@ pub struct References {
 
 impl References {
     pub fn new(documents: HashMap<String, Arc<Document>>) -> Self {
-        let resolver = Resolver::new(
-            documents
-                .iter()
-                .map(|(uri, doc)| (uri.clone(), doc.clone())),
-        );
+        let resolver =
+            Resolver::from_documents(documents.iter().map(|(uri, doc)| (uri, Arc::clone(doc))));
         Self {
             documents,
             resolver,
