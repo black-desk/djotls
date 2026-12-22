@@ -15,7 +15,8 @@ lazy_static::lazy_static! {
     static ref PATT_LINE_END: Regex = find::pattern(r"[ \t]*\r?\n");
     static ref PATT_AUTO_LINK: Regex = find::pattern(r"[<][^<>\s]+[>]");
     static ref PATT_EMAIL: Regex = find::pattern(r"[^:]+@");
-    static ref PATT_URL: Regex = find::pattern(r"[a-zA-Z0-9+.-]+:");
+    // Autolink schemes start with a letter (djot.js e495774), so `<10:30>` is text.
+    static ref PATT_URL: Regex = find::pattern(r"[a-zA-Z][a-zA-Z0-9+.-]*:");
     static ref PATT_SYMBOL: Regex = find::pattern(r":[\w_+-]+:");
     static ref PATT_TWO_PERIODS: Regex = find::pattern(r"\.\.");
     static ref PATT_BACKTICKS0: Regex = find::pattern(r"`*");
